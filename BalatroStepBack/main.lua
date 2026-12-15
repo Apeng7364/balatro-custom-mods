@@ -197,6 +197,47 @@ write_persisted_history = function()
     end
 end
 
+local function sanitize_save_table(save_table)
+    if type(save_table) == "table" and type(save_table.GAME) == "table" then
+        save_table.GAME.viewed_back = nil
+    end
+    return save_table
+end
+
+if not rawget(_G, "_balatro_comfort_viewed_back_guard_installed") then
+    _G._balatro_comfort_viewed_back_guard_installed = true
+
+    if Game and type(Game.start_run) == "function" then
+        local original_game_start_run = Game.start_run
+        function Game:start_run(args)
+            if type(args) == "table" then
+                sanitize_save_table(args.savetext)
+            end
+            return original_game_start_run(self, args)
+        end
+    end
+
+    if type(save_run) == "function" then
+        local original_save_run = save_run
+        function save_run(...)
+            local had_game = G and type(G.GAME) == "table"
+            local viewed_back = had_game and G.GAME.viewed_back or nil
+            if had_game and viewed_back ~= nil then
+                G.GAME.viewed_back = nil
+            end
+            local ok, res = pcall(original_save_run, ...)
+            if had_game and viewed_back ~= nil and G.GAME.viewed_back == nil then
+                G.GAME.viewed_back = viewed_back
+            end
+            if G then
+                sanitize_save_table(G.culled_table)
+            end
+            if not ok then error(res, 0) end
+            return res
+        end
+    end
+end
+
 load_persisted_history = function()
     if not G or not G.GAME then return false end
     local stored = G.GAME[STORAGE_KEY]
@@ -207,6 +248,11 @@ load_persisted_history = function()
 
     StepBack.blind_key = key
     StepBack.history = copy_table(stored.history)
+    for _, entry in ipairs(StepBack.history) do
+        if type(entry) == "table" then
+            sanitize_save_table(entry.save)
+        end
+    end
     StepBack.expanded_index = nil
     StepBack.history_page = nil
     refresh_ui()
@@ -251,7 +297,9 @@ local function build_save_table()
     end
 
     local stored_state = G.GAME[STORAGE_KEY]
+    local viewed_back = G.GAME.viewed_back
     G.GAME[STORAGE_KEY] = nil
+    G.GAME.viewed_back = nil
 
     local save_table = recursive_table_cull({
         cardAreas = card_areas,
@@ -266,7 +314,8 @@ local function build_save_table()
     })
 
     G.GAME[STORAGE_KEY] = stored_state
-    return save_table
+    G.GAME.viewed_back = viewed_back
+    return sanitize_save_table(save_table)
 end
 
 local function is_held_consumeable(card)
@@ -1393,7 +1442,7 @@ local function restore_snapshot(index)
         restore_history[i] = StepBack.history[i]
     end
 
-    local restore_save = copy_table(snapshot.save)
+    local restore_save = sanitize_save_table(copy_table(snapshot.save))
     if G.OVERLAY_MENU then G.FUNCS.exit_overlay_menu() end
 
     StepBack.restoring = true

@@ -176,6 +176,47 @@ local function is_blocked_state()
         or G.STATE == G.STATES.SMODS_BOOSTER_OPENED
 end
 
+local function sanitize_save_table(save_table)
+    if type(save_table) == "table" and type(save_table.GAME) == "table" then
+        save_table.GAME.viewed_back = nil
+    end
+    return save_table
+end
+
+if not rawget(_G, "_balatro_comfort_viewed_back_guard_installed") then
+    _G._balatro_comfort_viewed_back_guard_installed = true
+
+    if Game and type(Game.start_run) == "function" then
+        local original_game_start_run = Game.start_run
+        function Game:start_run(args)
+            if type(args) == "table" then
+                sanitize_save_table(args.savetext)
+            end
+            return original_game_start_run(self, args)
+        end
+    end
+
+    if type(save_run) == "function" then
+        local original_save_run = save_run
+        function save_run(...)
+            local had_game = G and type(G.GAME) == "table"
+            local viewed_back = had_game and G.GAME.viewed_back or nil
+            if had_game and viewed_back ~= nil then
+                G.GAME.viewed_back = nil
+            end
+            local ok, res = pcall(original_save_run, ...)
+            if had_game and viewed_back ~= nil and G.GAME.viewed_back == nil then
+                G.GAME.viewed_back = viewed_back
+            end
+            if G then
+                sanitize_save_table(G.culled_table)
+            end
+            if not ok then error(res, 0) end
+            return res
+        end
+    end
+end
+
 local function build_save_table()
     if not G or not G.GAME or not G.GAME.blind then return nil end
     if not G.STAGES or G.STAGE ~= G.STAGES.RUN then return nil end
@@ -197,7 +238,10 @@ local function build_save_table()
         end
     end
 
-    return recursive_table_cull({
+    local viewed_back = G.GAME.viewed_back
+    G.GAME.viewed_back = nil
+
+    local save_table = recursive_table_cull({
         cardAreas = card_areas,
         tags = tags,
         GAME = G.GAME,
@@ -208,6 +252,9 @@ local function build_save_table()
         BACK = G.GAME.selected_back and G.GAME.selected_back:save() or nil,
         VERSION = G.VERSION
     })
+
+    G.GAME.viewed_back = viewed_back
+    return sanitize_save_table(save_table)
 end
 
 local function card_is_affordable(card)
@@ -476,7 +523,7 @@ local function restore_latest()
         return
     end
 
-    local restore_save = copy_table(snapshot.save)
+    local restore_save = sanitize_save_table(copy_table(snapshot.save))
     if G.OVERLAY_MENU then G.FUNCS.exit_overlay_menu() end
 
     ShopUndo.restoring = true

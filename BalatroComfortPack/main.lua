@@ -265,6 +265,40 @@ local function load_feature(feature)
     end
 end
 
+if not rawget(_G, "_balatro_comfort_viewed_back_guard_installed") then
+    _G._balatro_comfort_viewed_back_guard_installed = true
+
+    if Game and type(Game.start_run) == "function" then
+        local original_game_start_run = Game.start_run
+        function Game:start_run(args)
+            if type(args) == "table" and type(args.savetext) == "table" and type(args.savetext.GAME) == "table" then
+                args.savetext.GAME.viewed_back = nil
+            end
+            return original_game_start_run(self, args)
+        end
+    end
+
+    if type(save_run) == "function" then
+        local original_save_run = save_run
+        function save_run(...)
+            local had_game = G and type(G.GAME) == "table"
+            local viewed_back = had_game and G.GAME.viewed_back or nil
+            if had_game and viewed_back ~= nil then
+                G.GAME.viewed_back = nil
+            end
+            local ok, res = pcall(original_save_run, ...)
+            if had_game and viewed_back ~= nil and G.GAME.viewed_back == nil then
+                G.GAME.viewed_back = viewed_back
+            end
+            if G and type(G.culled_table) == "table" and type(G.culled_table.GAME) == "table" then
+                G.culled_table.GAME.viewed_back = nil
+            end
+            if not ok then error(res, 0) end
+            return res
+        end
+    end
+end
+
 for _, feature in ipairs(features) do
     load_feature(feature)
 end
