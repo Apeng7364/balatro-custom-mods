@@ -595,15 +595,15 @@ G.FUNCS.use_card = function(e, mute, nosave)
     return result
 end
 
-local function create_shop_undo_button()
+local function create_shop_undo_button(button_width)
     local text_scale = is_chinese_language() and 0.34 or 0.36
     return {
         n = G.UIT.R,
         config = {
             id = "shopundo_button",
             align = "cm",
-            minw = 2.8,
-            minh = 0.9,
+            minw = button_width or 2.8,
+            minh = 0.85,
             r = 0.15,
             colour = G.C.UI.BACKGROUND_INACTIVE,
             one_press = true,
@@ -613,7 +613,7 @@ local function create_shop_undo_button()
             shadow = true
         },
         nodes = {
-            { n = G.UIT.R, config = { align = "cm", padding = 0.04 }, nodes = {
+            { n = G.UIT.R, config = { align = "cm", padding = 0.03 }, nodes = {
                 { n = G.UIT.T, config = { text = loc("undo"), scale = text_scale, colour = G.C.WHITE, shadow = true } }
             }},
             { n = G.UIT.R, config = { align = "cm", padding = 0.01 }, nodes = {
@@ -624,11 +624,68 @@ local function create_shop_undo_button()
     }
 end
 
+local function adjust_button_inner_padding(button_node, padding)
+    if type(button_node) ~= "table" or type(button_node.nodes) ~= "table" then return end
+    for _, child in ipairs(button_node.nodes) do
+        if type(child) == "table" and child.config and type(child.config.padding) == "number" and child.config.padding > padding then
+            child.config.padding = padding
+        end
+    end
+end
+
+local function scale_reroll_cost_text(node)
+    if type(node) ~= "table" then return end
+    if node.n == G.UIT.T and node.config and type(node.config.scale) == "number" then
+        if node.config.ref_value == "reroll_cost" then
+            node.config.scale = math.min(node.config.scale, 0.66)
+        elseif node.config.scale >= 0.7 then
+            node.config.scale = 0.62
+        end
+    end
+    if type(node.nodes) == "table" then
+        for _, child in ipairs(node.nodes) do
+            scale_reroll_cost_text(child)
+        end
+    end
+end
+
+local function compact_shop_action_column(column_node)
+    if type(column_node) ~= "table" or type(column_node.nodes) ~= "table" then return end
+    column_node.config = column_node.config or {}
+    if type(column_node.config.padding) ~= "number" or column_node.config.padding > 0.08 then
+        column_node.config.padding = 0.08
+    end
+
+    for _, child in ipairs(column_node.nodes) do
+        if type(child) == "table" and child.config then
+            if child.config.id == "next_round_button" or child.config.button == "toggle_shop" then
+                if type(child.config.minh) ~= "number" or child.config.minh > 1.0 then
+                    child.config.minh = 1.0
+                end
+                adjust_button_inner_padding(child, 0.04)
+            elseif child.config.button == "reroll_shop" then
+                if type(child.config.minh) ~= "number" or child.config.minh > 1.15 then
+                    child.config.minh = 1.15
+                end
+                adjust_button_inner_padding(child, 0.04)
+                scale_reroll_cost_text(child)
+            end
+        end
+    end
+end
+
 local function insert_shop_undo_button(node)
     if type(node) ~= "table" or type(node.nodes) ~= "table" then return false end
     for i, child in ipairs(node.nodes) do
         if type(child) == "table" and child.config and child.config.button == "reroll_shop" then
-            table.insert(node.nodes, i + 1, create_shop_undo_button())
+            for _, sibling in ipairs(node.nodes) do
+                if type(sibling) == "table" and sibling.config and sibling.config.id == "shopundo_button" then
+                    return true
+                end
+            end
+            compact_shop_action_column(node)
+            local button_width = (type(child.config.minw) == "number" and child.config.minw) or 2.8
+            table.insert(node.nodes, i + 1, create_shop_undo_button(button_width))
             return true
         end
     end
